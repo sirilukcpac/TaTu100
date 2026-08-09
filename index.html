@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Logistics Performance Dashboard</title>
+    <!-- TailwindCSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- SheetJS -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Sarabun:wght@300;400;500;600;700&display=swap');
+        body { font-family: 'Sarabun', sans-serif; background-color: #f3f4f6; }
+        .table-header { background-color: #1e3a8a; color: white; }
+    </style>
+</head>
+<body class="p-6">
+
+    <div class="max-w-7xl mx-auto space-y-6">
+        <!-- Header -->
+        <div class="bg-white p-6 rounded-lg shadow-sm border border-gray-200 flex justify-between items-center">
+            <div>
+                <h1 class="text-2xl font-bold text-gray-800">Dashboard %TA & %TU</h1>
+                <p class="text-sm text-gray-500 mt-1">สรุปข้อมูลผลการดำเนินงานและรายได้ของรถขนส่ง</p>
+            </div>
+            <div id="loadingStatus" class="text-blue-600 font-semibold animate-pulse">
+                กำลังโหลดข้อมูล Excel...
+            </div>
+        </div>
+
+        <!-- Filters -->
+        <div class="bg-white p-6 rounded-lg shadow-sm border border-gray-200">
+            <h2 class="text-lg font-semibold mb-4 text-gray-700">ตัวกรองข้อมูล (Filters)</h2>
+            <div class="grid grid-cols-1 md:grid-cols-6 gap-4">
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">ค้นหาทะเบียน / ชื่อ</label>
+                    <input type="text" id="searchInput" placeholder="พิมพ์เพื่อค้นหา..." class="w-full border-gray-300 rounded-md shadow-sm p-2 border focus:ring-blue-500 focus:border-blue-500">
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">ปี ค.ศ.</label>
+                    <select id="filterYear" class="w-full border-gray-300 rounded-md shadow-sm p-2 border"><option value="">ทั้งหมด</option></select>
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">กิจการ</label>
+                    <select id="filterEnterprise" class="w-full border-gray-300 rounded-md shadow-sm p-2 border"><option value="">ทั้งหมด</option></select>
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">ภาค</label>
+                    <select id="filterRegion" class="w-full border-gray-300 rounded-md shadow-sm p-2 border"><option value="">ทั้งหมด</option></select>
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">แผนก</label>
+                    <select id="filterDept" class="w-full border-gray-300 rounded-md shadow-sm p-2 border"><option value="">ทั้งหมด</option></select>
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">โรงงาน</label>
+                    <select id="filterFactory" class="w-full border-gray-300 rounded-md shadow-sm p-2 border"><option value="">ทั้งหมด</option></select>
+                </div>
+            </div>
+        </div>
+
+        <!-- Charts -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div class="bg-white p-6 rounded-lg shadow-sm border border-gray-200">
+                <h3 class="text-md font-semibold text-gray-700 mb-4">กราฟแสดง %TA ของแต่ละคัน</h3>
+                <canvas id="chartTA"></canvas>
+            </div>
+            <div class="bg-white p-6 rounded-lg shadow-sm border border-gray-200">
+                <h3 class="text-md font-semibold text-gray-700 mb-4">กราฟแสดง %TU ของแต่ละคัน</h3>
+                <canvas id="chartTU"></canvas>
+            </div>
+        </div>
+
+        <!-- Table -->
+        <div class="bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden">
+            <div class="overflow-x-auto">
+                <table class="min-w-full divide-y divide-gray-200 text-sm text-left">
+                    <thead class="table-header">
+                        <tr>
+                            <th class="px-4 py-3 font-semibold">Truck No.</th>
+                            <th class="px-4 py-3 font-semibold">โรงงานที่สังกัด</th>
+                            <th class="px-4 py-3 font-semibold">กิจการ/ภาค/แผนก</th>
+                            <th class="px-4 py-3 font-semibold text-center">%TA</th>
+                            <th class="px-4 py-3 font-semibold text-right">คิวรวม</th>
+                            <th class="px-4 py-3 font-semibold text-center">%TU</th>
+                            <th class="px-4 py-3 font-semibold text-right">รายได้รวม (บาท)</th>
+                            <th class="px-4 py-3 font-semibold text-right">Plan รายได้</th>
+                            <th class="px-4 py-3 font-semibold text-right">Var. (Plan คงเหลือ)</th>
+                        </tr>
+                    </thead>
+                    <tbody id="tableBody" class="bg-white divide-y divide-gray-200">
+                        <!-- Data will be injected here -->
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let rawData = [];
+        let chartTAInstance = null;
+        let chartTUInstance = null;
+
+        async function loadExcelFile(url) {
+            const response = await fetch(url);
+            const arrayBuffer = await response.arrayBuffer();
+            const workbook = XLSX.read(arrayBuffer, { type: 'array' });
+            return XLSX.utils.sheet_to_json(workbook.Sheets[workbook.SheetNames[0]]);
+        }
+
+        async function initApp() {
+            try {
+                // 1. อ่านไฟล์ทั้งหมด
+                const [dpData, planData, regData] = await Promise.all([
+                    loadExcelFile('DP-Aug-2026.xlsx'),
+                    loadExcelFile('Plan-Aug-2026.xlsx'),
+                    loadExcelFile('จดทะเบียน-Aug-2026.xlsx')
+                ]);
+
+                // 2. หาจำนวนวันที่มากที่สุดใน File DP (นับเฉพาะ Status 'A' / 'a')
+                const validDP = dpData.filter(d => d.Status && String(d.Status).toUpperCase() === 'A');
+                const uniqueDates = new Set(validDP.map(d => d.Date || d.date || d.วันที่));
+                const maxDaysInFile = uniqueDates.size > 0 ? uniqueDates.size : 1; // ป้องกันหาร 0
+
+                // 3. ประมวลผลและสร้าง Master Data
+                rawData = regData.map(reg => {
+                    const truckNo = String(reg.truck_no || reg.Truck_no);
+                    const factory = reg['โรงงาน'];
+                    
+                    // หาข้อมูล Plan จากโรงงานที่สังกัด
+                    const planInfo = planData.find(p => p['โรงงาน'] === factory) || {};
+                    const planTU = parseFloat(planInfo['Plan TU (คิว/คัน)']) || 0;
+                    const planRevenue = parseFloat(planInfo['Plan ประกันรายได้ (บาท/เดือน)']) || 0;
+
+                    // ดึงข้อมูล DP ของรถคันนี้ (Case-insensitive) รวมยอดทุกโรงงาน
+                    const truckDP = validDP.filter(d => String(d.truck_no || d.Truck_no).toLowerCase() === truckNo.toLowerCase());
+                    
+                    // คำนวณวันที่มี DP
+                    const truckDays = new Set(truckDP.map(d => d.Date || d.date || d.วันที่)).size;
+                    const percentTA = maxDaysInFile > 0 ? (truckDays / maxDaysInFile) * 100 : 0;
+
+                    // คำนวณคิวรวม & รายได้รวม
+                    const totalQty = truckDP.reduce((sum, d) => sum + (parseFloat(d.dp_dispatch_qty) || 0), 0);
+                    const totalRevenue = truckDP.reduce((sum, d) => sum + (parseFloat(d.partialtcost) || 0), 0);
+
+                    // คำนวณ %TU: คิวรวม / (Plan / maxDays) * 100
+                    const percentTU = (planTU > 0 && maxDaysInFile > 0) ? 
+                                      (totalQty / (planTU / maxDaysInFile)) * 100 : 0;
+                    
+                    // คำนวณ Var. (Plan - รายได้จริง)
+                    const varRevenue = planRevenue - totalRevenue;
+
+                    return {
+                        truckNo: truckNo,
+                        enterprise: reg['กิจการ'],
+                        region: reg['ภาค'],
+                        dept: reg['แผนก'],
+                        factory: factory,
+                        year: reg.Year || "", // สมมติว่าปีติดมาจากจดทะเบียน
+                        percentTA: percentTA,
+                        totalQty: totalQty,
+                        percentTU: percentTU,
+                        totalRevenue: totalRevenue,
+                        planRevenue: planRevenue,
+                        varRevenue: varRevenue
+                    };
+                });
+
+                document.getElementById('loadingStatus').innerText = "โหลดข้อมูลสำเร็จ";
+                document.getElementById('loadingStatus').className = "text-green-600 font-semibold";
+                
+                populateFilters();
+                renderDashboard();
+
+                // ผูก Event ให้กับ Filters (ใช้ Input แบบ Case-insensitive)
+                const filterElements = ['searchInput', 'filterYear', 'filterEnterprise', 'filterRegion', 'filterDept', 'filterFactory'];
+                filterElements.forEach(id => {
+                    document.getElementById(id).addEventListener('input', renderDashboard);
+                });
+
+            } catch (error) {
+                console.error("Error loading data:", error);
+                document.getElementById('loadingStatus').innerText = "เกิดข้อผิดพลาดในการโหลดไฟล์ ตรวจสอบให้แน่ใจว่าไฟล์อยู่ใน Folder เดียวกัน";
+                document.getElementById('loadingStatus').className = "text-red-600 font-semibold";
+            }
+        }
+
+        function populateFilters() {
+            // ฟังก์ชันช่วยดึงค่าที่ไม่ซ้ำ และกรองค่าว่าง/NaN ทิ้ง
+            const getUnique = (key) => [...new Set(rawData.map(item => item[key]))].filter(val => val && String(val).toLowerCase() !== "nan" && !Number.isNaN(val)).sort();
+
+            const populateSelect = (id, options) => {
+                const select = document.getElementById(id);
+                options.forEach(opt => {
+                    select.innerHTML += `<option value="${opt}">${opt}</option>`;
+                });
+            };
+
+            populateSelect('filterYear', getUnique('year'));
+            populateSelect('filterEnterprise', getUnique('enterprise'));
+            populateSelect('filterRegion', getUnique('region'));
+            populateSelect('filterDept', getUnique('dept'));
+            populateSelect('filterFactory', getUnique('factory'));
+        }
+
+        function renderDashboard() {
+            const search = document.getElementById('searchInput').value.toLowerCase(); // Case-insensitive
+            const year = document.getElementById('filterYear').value;
+            const enterprise = document.getElementById('filterEnterprise').value;
+            const region = document.getElementById('filterRegion').value;
+            const dept = document.getElementById('filterDept').value;
+            const factory = document.getElementById('filterFactory').value;
+
+            const filteredData = rawData.filter(d => {
+                return (search === "" || d.truckNo.toLowerCase().includes(search) || (d.enterprise && d.enterprise.toLowerCase().includes(search))) &&
+                       (year === "" || String(d.year) === year) &&
+                       (enterprise === "" || d.enterprise === enterprise) &&
+                       (region === "" || d.region === region) &&
+                       (dept === "" || d.dept === dept) &&
+                       (factory === "" || d.factory === factory);
+            });
+
+            updateTable(filteredData);
+            updateCharts(filteredData);
+        }
+
+        function updateTable(data) {
+            const tbody = document.getElementById('tableBody');
+            tbody.innerHTML = '';
+            
+            const formatNum = (num) => Number(num).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+            data.forEach(row => {
+                const tr = document.createElement('tr');
+                tr.className = "hover:bg-gray-50";
+                
+                // ทำสีให้ Var หากติดลบ (ทำยอดทะลุเป้า) หรือไม่ถึงเป้า
+                const varColor = row.varRevenue < 0 ? 'text-green-600 font-semibold' : 'text-red-500 font-semibold';
+                
+                tr.innerHTML = `
+                    <td class="px-4 py-2 font-medium text-gray-900">${row.truckNo}</td>
+                    <td class="px-4 py-2">${row.factory}</td>
+                    <td class="px-4 py-2 text-gray-500 text-xs">${row.enterprise} / ${row.region} / ${row.dept}</td>
+                    <td class="px-4 py-2 text-center font-bold text-blue-600">${formatNum(row.percentTA)}%</td>
+                    <td class="px-4 py-2 text-right">${formatNum(row.totalQty)}</td>
+                    <td class="px-4 py-2 text-center font-bold text-indigo-600">${formatNum(row.percentTU)}%</td>
+                    <td class="px-4 py-2 text-right text-gray-900">${formatNum(row.totalRevenue)}</td>
+                    <td class="px-4 py-2 text-right text-gray-500">${formatNum(row.planRevenue)}</td>
+                    <td class="px-4 py-2 text-right ${varColor}">${formatNum(row.varRevenue)}</td>
+                `;
+                tbody.appendChild(tr);
+            });
+        }
+
+        function updateCharts(data) {
+            // จำกัดกราฟแสดงผลสูงสุด 30 คันแรกเพื่อความสวยงาม
+            const chartData = data.slice(0, 30);
+            const labels = chartData.map(d => d.truckNo);
+            const taData = chartData.map(d => d.percentTA);
+            const tuData = chartData.map(d => d.percentTU);
+
+            if(chartTAInstance) chartTAInstance.destroy();
+            if(chartTUInstance) chartTUInstance.destroy();
+
+            const ctxTA = document.getElementById('chartTA').getContext('2d');
+            chartTAInstance = new Chart(ctxTA, {
+                type: 'bar',
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        label: '%TA (สูงสุด 100%)',
+                        data: taData,
+                        backgroundColor: 'rgba(59, 130, 246, 0.7)',
+                        borderColor: 'rgba(59, 130, 246, 1)',
+                        borderWidth: 1,
+                        borderRadius: 4
+                    }]
+                },
+                options: { responsive: true, scales: { y: { beginAtZero: true, max: 100 } } }
+            });
+
+            const ctxTU = document.getElementById('chartTU').getContext('2d');
+            chartTUInstance = new Chart(ctxTU, {
+                type: 'bar',
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        label: '%TU (เทียบกับ Plan ที่วิ่งจริง)',
+                        data: tuData,
+                        backgroundColor: 'rgba(99, 102, 241, 0.7)',
+                        borderColor: 'rgba(99, 102, 241, 1)',
+                        borderWidth: 1,
+                        borderRadius: 4
+                    }]
+                },
+                options: { responsive: true, scales: { y: { beginAtZero: true } } }
+            });
+        }
+
+        // เริ่มการทำงานเมื่อโหลดหน้าเสร็จ
+        window.onload = initApp;
+    </script>
+</body>
+</html>
